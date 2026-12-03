@@ -3,13 +3,36 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
-  test:
-    runs-on: ubuntu-latest
+  python:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ['3.10', '3.12', '3.14']
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version: ${{ matrix.python }}
       - run: python -m unittest discover -s tests -v
-      - run: python demo.py | tee /tmp/demo.log
-      - run: diff -u examples/demo.log /tmp/demo.log
+      - run: python -c "import subprocess,sys,pathlib; assert subprocess.check_output([sys.executable,'demo.py'],text=True)==pathlib.Path('examples/demo.log').read_text()"
+  servicenow-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/servicenow-contract.test.cjs
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t incident-sync .
+      - run: |
+          docker run --rm -d --name incident-sync -p 127.0.0.1:8080:8080 -e LOCAL_TOKEN=ci-fixture -e WEBHOOK_SECRET=ci-fixture incident-sync
+          curl --retry 10 --retry-connrefused --retry-delay 1 --fail http://127.0.0.1:8080/health
+          docker exec incident-sync python -c "import os; assert os.getuid()!=0"
+      - if: always()
+        run: docker rm -f incident-sync || true

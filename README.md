@@ -71,7 +71,7 @@ Retry delays are 2, 4, 8 and 16 seconds; maximum five attempts. The worker is si
 
 ## Verification strategy
 
-Regression tests cover persistent state, duplicate/conflicting events, retries, timeout exhaustion, stale revisions and authentication. HTTP tests exercise the actual receiver on an ephemeral loopback port, including signed reverse updates and tampered payload rejection. CI runs the suite and the failure-recovery demo. ServiceNow scripts are templates and are not executed by Python CI.
+Regression tests cover persistent state, duplicate/conflicting events, retries, timeout exhaustion, stale revisions and authentication. HTTP tests exercise the actual receiver on an ephemeral loopback port, including signed reverse updates and tampered payload rejection. CI runs the suite and the failure-recovery demo. ServiceNow scripts are exercised in a separate mocked JavaScript contract suite, not a real ServiceNow runtime. CI also checks the Python suite across three operating systems and three Python versions, and builds and smoke-tests the non-root container. See [validation matrix](docs/validation.md) for exact boundaries and live-instance acceptance steps.
 
 ## Operational contract
 
