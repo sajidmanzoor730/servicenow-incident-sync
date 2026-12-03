@@ -1,204 +1,87 @@
-Customer Onboarding Lab
+# ServiceNow Incident Sync
 
-Customer Onboarding, Health Checks & Troubleshooting
+[![Tests](https://github.com/sajidmanzoor730/servicenow-incident-sync/actions/workflows/ci.yml/badge.svg)](https://github.com/sajidmanzoor730/servicenow-incident-sync/actions/workflows/ci.yml)
 
-Linux · Python · Bash · AWS Concepts · Log Analysis · Troubleshooting · Runbooks
+A local reference implementation for bidirectional incident integration using authenticated REST requests, webhooks, durable SQLite inbox/outbox processing and bounded retries. ServiceNow-side scripts are deployment templates, not a verified live connector.
 
-A hands-on lab that simulates a technical customer onboarding workflow, from environment checks and initial configuration through health validation, log analysis, and escalation.
+## Architecture
 
-The project focuses on making onboarding repeatable, measurable, and easier to troubleshoot.
+```mermaid
+flowchart LR
+ L[Local event] --> A[Authenticated receiver]
+ A --> D[(SQLite inbox / outbox)]
+ D --> W[Retry worker]
+ W --> S[ServiceNow Scripted REST]
+ S --> T[Incident table]
+ T --> B[Outbound Business Rule]
+ B -. Queue handler required .-> H[Signed webhook]
+ H --> A
+```
 
----
+**Outbound:** Local incident events atomically persist local state and an outbox item. The worker sends the same event on retry to the Scripted REST upsert resource, keyed by external incident ID.
 
-🎯 Project Overview
+**Inbound:** A ServiceNow change triggers the outbound rule template. A deployment-specific asynchronous handler must deliver a signed webhook. The local receiver checks the signature, deduplicates the event and applies newer revisions without generating an echo event.
 
-Customer onboarding often involves the same sequence of checks:
+## Quick start
 
-Environment
-    ↓
-Initial Configuration
-    ↓
-Health Validation
-    ↓
-Log Analysis
-    ↓
-Issue Identification
-    ↓
-Escalation / Documentation
+Python 3.10+; no third-party dependencies.
 
-This lab turns that workflow into a small, repeatable operational process using Linux commands, Python, Bash, and documented runbooks.
+```bash
+python -m unittest discover -s tests -v
+python demo.py
+```
 
----
+The demo executes persistence and retry logic with injected HTTP outcomes, not a live ServiceNow instance. See [sample execution logs](examples/demo.log).
 
-🔄 Onboarding Workflow
+For HTTP mode, configure environment variables using .env.example, then run python sync.py and python sync.py worker in separate terminals. The receiver binds to loopback. Never commit real credentials.
 
-1. Pre-check
+## Event contract
 
-Before onboarding, verify:
+```json
+{"event_id":"demo-event-1","incident_id":"demo-incident-1","short_description":"Example login issue","state":"new","revision":1}
+```
 
-- AWS credentials
-- VPC configuration
-- IAM permissions
-- Linux disk usage
-- System health
+| Endpoint | Authentication | Behavior |
+|---|---|---|
+| POST /events/local | Bearer token | Validate and enqueue |
+| POST /webhooks/servicenow | X-Signature (hex HMAC-SHA256) | Deduplicate and apply |
 
-2. Initial Configuration
+Accepted events return 202; duplicates and stale revisions return 200. Invalid inputs or conflicting reused event IDs return 400. Invalid authentication returns 401. States are new, in_progress and resolved; revisions must be positive integers.
 
-The simulated onboarding process covers:
+## Failure handling
 
-- Environment connection
-- Initial policies
-- VPC / IAM concepts
-- CloudWatch concepts
-- Initial log validation
+| Failure | Behavior | Troubleshooting |
+|---|---|---|
+| Invalid signature | Reject with 401 | Verify secret and exact bytes |
+| Outbound 401/403 | Dead-letter immediately | Repair token or role |
+| Timeout or network error | Retry identical event | Check connectivity; reconcile remote record |
+| 408/429/5xx | Bounded exponential retry | Inspect availability and rate limits |
+| Duplicate | No repeated state write | Compare event ID and digest |
+| Stale revision | Ignore | Resolve ownership conflicts |
+| Exhausted retry budget | Dead-letter | Inspect errors and reconcile before replay |
+| Other 4xx | Dead-letter | Fix configuration or contract |
 
-3. First-Value Validation
+Retry delays are 2, 4, 8 and 16 seconds; maximum five attempts. The worker is single-process and offers at-least-once delivery, not exactly-once. Receiver idempotency is required after a crash or timeout. Retry-After and jitter are not implemented.
 
-The goal is to confirm that the environment is functioning and that expected logs are being generated.
+## Engineering decisions
 
-The runbook uses a time-to-first-value target of under 30 minutes as part of the simulated workflow.
+SQLite transactions keep state and outbox writes atomic. Event IDs and payload digests identify identical retries versus conflicting reuse. Revision checks prevent stale updates; equal revisions are ignored, so production multi-writer conflict resolution requires explicit ownership and atomic revision allocation. Inbound writes do not enqueue a local outbound event.
 
-4. Post-check
+## ServiceNow configuration
 
-Automated checks can be used to inspect:
+See [instance setup](docs/servicenow-setup.md) and [troubleshooting runbook](docs/troubleshooting.md). The Scripted REST and Business Rule scripts require instance-specific validation of roles, ACLs, field types, resolution fields, state mappings, concurrency and loop suppression.
 
-- Disk usage
-- Recent system logs
-- Application health
-- Onboarding errors
+## Repository layout
 
-5. Escalation
+- sync.py: HTTP receiver, transactional persistence and retry worker
+- demo.py: local failure/recovery simulation
+- servicenow/: Scripted REST and Business Rule templates
+- tests/: regression tests
+- examples/: local execution logs
+- docs/: setup and troubleshooting
 
-When an issue cannot be resolved during initial troubleshooting:
+## Security and scope
 
-Collect logs
-    ↓
-Capture API response
-    ↓
-Document findings
-    ↓
-Create Jira ticket
-    ↓
-Escalate
+No real instance URLs, credentials or employer data are included. The receiver is local-only. Public deployment requires TLS, secret rotation, timestamped signatures and replay windows, rate limiting, retention policies, worker leasing and audit controls. The ServiceNow-side outbound queue processor and live instance validation remain outstanding.
 
----
-
-⚙️ Automation
-
-The repository includes two lightweight automation scripts.
-
-"health_check.sh"
-
-Runs basic environment and health checks, including:
-
-- Disk usage
-- Recent system logs
-- API health response
-
-"check_logs.py"
-
-Performs simple log inspection and identifies lines containing "ERROR".
-
-Example workflow:
-
-./health_check.sh
-
-python3 check_logs.py
-
-These scripts are intentionally simple—they demonstrate how repetitive onboarding checks can be automated instead of performed manually.
-
----
-
-📋 Runbook
-
-The project includes a dedicated "RUNBOOK.md" covering:
-
-- Pre-checks
-- Onboarding steps
-- Health validation
-- Log analysis
-- Documentation
-- Escalation
-
-The runbook is designed around a repeatable operational workflow rather than ad-hoc troubleshooting.
-
----
-
-📚 Knowledge Base
-
-"kb_article.md" provides customer-facing / internal knowledge-base documentation for common onboarding and troubleshooting scenarios.
-
-This demonstrates the connection between:
-
-Technical troubleshooting → Documentation → Repeatable support
-
----
-
-📁 Project Structure
-
-customer-onboarding-lab/
-│
-├── README.md
-├── RUNBOOK.md
-├── health_check.sh
-├── check_logs.py
-├── kb_article.md
-└── sample_logs.txt
-
----
-
-🛠️ Technology Stack
-
-Area| Technologies
-Operating System| Linux
-Automation| Bash, Python
-Cloud Concepts| AWS, VPC, IAM, CloudWatch
-Diagnostics| System logs, API health checks
-Documentation| Markdown, Runbooks, Knowledge Base
-Workflow| Troubleshooting, Escalation, Jira concepts
-
----
-
-📊 Operational Thinking
-
-Although this is primarily a technical operations lab, the workflow is built around measurable operational concepts:
-
-- Time-to-first-value
-- Health-check results
-- Error identification
-- Repeatable procedures
-- Escalation criteria
-- Documentation quality
-
-The broader goal is to make technical operations consistent and measurable, rather than dependent on manual troubleshooting alone.
-
----
-
-⚠️ Lab Scope
-
-This repository is a simulation and learning lab.
-
-It does not represent a production AWS deployment or a real customer environment.
-
-AWS services and customer workflows are used to model realistic onboarding and troubleshooting scenarios.
-
----
-
-🚀 Future Improvements
-
-Possible extensions:
-
-- [ ] Add structured health-check output
-- [ ] Export onboarding results to CSV/JSON
-- [ ] Add onboarding metrics dashboard
-- [ ] Add automated test cases
-- [ ] Add richer log parsing
-- [ ] Add API response validation
-- [ ] Add simulated Jira ticket creation
-- [ ] Add customer onboarding SLA tracking
-
----
-
-🎯 Project Goal
-
-The goal is to demonstrate how a technical onboarding process can be documented, automated, validated, and improved using simple engineering and operational tools.
+This repository was repurposed from an earlier project; the ServiceNow implementation was introduced in the current commit, with earlier history preserved.
