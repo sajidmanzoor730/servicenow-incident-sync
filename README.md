@@ -2,7 +2,7 @@
 
 [![Tests](https://github.com/sajidmanzoor730/servicenow-incident-sync/actions/workflows/ci.yml/badge.svg)](https://github.com/sajidmanzoor730/servicenow-incident-sync/actions/workflows/ci.yml)
 
-A local reference implementation for bidirectional incident integration using authenticated REST requests, webhooks, durable SQLite inbox/outbox processing and bounded retries. ServiceNow-side scripts are deployment templates, not a verified live connector.
+A personal portfolio project and local reference implementation for bidirectional incident integration using authenticated REST requests, webhooks, durable SQLite inbox/outbox processing and bounded retries. ServiceNow-side scripts are deployment templates, not a verified live connector.
 
 ## Architecture
 
@@ -23,6 +23,10 @@ flowchart LR
 **Outbound:** Local incident events atomically persist local state and an outbox item. The worker sends the same event on retry to the Scripted REST upsert resource, keyed by external incident ID.
 
 **Inbound:** A ServiceNow change triggers the outbound rule template. The included enqueue rule and scheduled dispatcher templates persist and deliver a signed webhook. The local receiver checks the signature, deduplicates the event and applies newer revisions without generating an echo event.
+
+### Incident closure
+
+ServiceNow state 6 maps to resolved and state 7 maps to closed in the supplied templates. When an incident closes, the outbound rule queues the new state and revision, the dispatcher signs and sends the event, and the source persists closed without sending an echo. A repeated closure event returns 200 without a second state change. Confirm state mappings and mandatory closure fields in the target instance.
 
 ## Quick start
 
@@ -48,7 +52,7 @@ For HTTP mode, configure environment variables using .env.example, then run pyth
 | POST /events/local | Bearer token | Validate and enqueue |
 | POST /webhooks/servicenow | X-Timestamp + X-Signature (hex HMAC-SHA256) | Deduplicate and apply |
 
-Accepted events return 202; duplicates and stale revisions return 200. Invalid inputs or conflicting reused event IDs return 400. Invalid authentication returns 401. States are new, in_progress and resolved; revisions must be positive integers.
+Accepted events return 202; duplicates and stale revisions return 200. Invalid inputs or conflicting reused event IDs return 400. Invalid authentication returns 401. States are new, in_progress, resolved and closed; revisions must be positive integers.
 
 ## Failure handling
 
@@ -77,7 +81,7 @@ The inbound signature is lowercase hex HMAC-SHA256 over ASCII Unix seconds, a do
 
 Authenticated GET /metrics and the local metrics command report pending, delivered and dead outbox counts. Operators can reconcile a failed event and explicitly replay it without changing its identity. See the [operations guide](docs/operations.md) for recovery commands and acceptance gates.
 
-The network round-trip test runs both local receiver and a remote HTTP simulator: the remote accepts an event but returns 503, the worker retries the identical payload, then a signed reverse update resolves the local incident without creating an echo. This is a controlled local integration test, not a real ServiceNow transaction.
+The network round-trip test runs both local receiver and a remote HTTP simulator: the remote accepts an event but returns 503, the worker retries the identical payload, then signed reverse updates resolve and close the local incident without creating an echo. This is a controlled local integration test, not a real ServiceNow transaction.
 
 ## Engineering decisions
 
@@ -95,6 +99,10 @@ See [instance setup](docs/servicenow-setup.md) and [troubleshooting runbook](doc
 - tests/: regression tests
 - examples/: local execution logs
 - docs/: setup and troubleshooting
+
+## Project ownership
+
+Personal portfolio project, not affiliated with ServiceNow or any employer. No open-source license is granted by this repository; contact the owner for reuse permissions.
 
 ## Security and scope
 

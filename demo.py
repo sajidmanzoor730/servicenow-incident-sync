@@ -9,3 +9,10 @@ with tempfile.TemporaryDirectory() as tmp:
     deliver(db,lambda _:201,2)
     print('inbound:',ingest(db,dict(e,event_id='demo-event-2',state='resolved',revision=2),'servicenow'))
     print('duplicate:',ingest(db,dict(e,event_id='demo-event-2',state='resolved',revision=2),'servicenow'))
+    closed=dict(e,event_id='demo-event-3',state='closed',revision=3)
+    print('closure:',ingest(db,closed,'servicenow'))
+    print('closure duplicate:',ingest(db,closed,'servicenow'))
+    import sqlite3
+    from contextlib import closing
+    with closing(sqlite3.connect(db)) as conn:
+        print('final state:',conn.execute('SELECT state FROM incidents').fetchone()[0])

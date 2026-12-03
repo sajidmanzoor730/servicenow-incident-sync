@@ -3,3 +3,6 @@ local: accepted
 {"event_id": "demo-event-1", "attempt": 2, "status": "delivered", "error": ""}
 inbound: accepted
 duplicate: duplicate
+closure: accepted
+closure duplicate: duplicate
+final state: closed

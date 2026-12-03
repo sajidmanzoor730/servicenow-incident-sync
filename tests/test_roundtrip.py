@@ -38,6 +38,14 @@ class RoundTrip(unittest.TestCase):
                 with urllib.request.urlopen(req,timeout=3) as response: self.assertEqual(response.status,202)
                 with closing(sqlite3.connect(db)) as conn:
                     self.assertEqual(conn.execute('SELECT state FROM incidents').fetchone()[0],'resolved')
+                closed=dict(update,event_id='e3',state='closed',revision=3)
+                raw=json.dumps(closed).encode(); stamp=str(int(time.time()))
+                headers={'X-Timestamp':stamp,'X-Signature':sign('test-secret',stamp.encode()+b'.'+raw)}
+                for expected in (202,200):
+                    req=urllib.request.Request(f'http://127.0.0.1:{local.server_port}/webhooks/servicenow',data=raw,headers=headers,method='POST')
+                    with urllib.request.urlopen(req,timeout=3) as response: self.assertEqual(response.status,expected)
+                with closing(sqlite3.connect(db)) as conn:
+                    self.assertEqual(conn.execute('SELECT state,revision FROM incidents').fetchone(),('closed',3))
                 self.assertEqual(queue_metrics(db),{'pending':0,'delivered':1,'dead':0})
             finally:
                 for server in (remote,local): server.shutdown(); server.server_close()

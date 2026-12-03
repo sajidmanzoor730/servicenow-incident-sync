@@ -28,7 +28,7 @@ def ingest(path,event,origin):
     if origin not in ('local','servicenow'): raise ValueError('invalid origin')
     for key in ('event_id','incident_id','short_description','state'):
         if not isinstance(event.get(key),str) or not event[key] or len(event[key])>500: raise ValueError('invalid '+key)
-    if event['state'] not in ('new','in_progress','resolved'): raise ValueError('invalid state')
+    if event['state'] not in ('new','in_progress','resolved','closed'): raise ValueError('invalid state')
     revision=event.get('revision')
     if type(revision) is not int or revision<1: raise ValueError('invalid revision')
     raw=json.dumps(event,sort_keys=True,separators=(',',':'))
