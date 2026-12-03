@@ -14,13 +14,15 @@ flowchart LR
  W --> S[ServiceNow Scripted REST]
  S --> T[Incident table]
  T --> B[Outbound Business Rule]
- B -. Queue handler required .-> H[Signed webhook]
+ B --> Q[Durable ServiceNow outbox]
+ Q --> J[Scheduled dispatcher]
+ J --> H[Signed webhook]
  H --> A
 ```
 
 **Outbound:** Local incident events atomically persist local state and an outbox item. The worker sends the same event on retry to the Scripted REST upsert resource, keyed by external incident ID.
 
-**Inbound:** A ServiceNow change triggers the outbound rule template. A deployment-specific asynchronous handler must deliver a signed webhook. The local receiver checks the signature, deduplicates the event and applies newer revisions without generating an echo event.
+**Inbound:** A ServiceNow change triggers the outbound rule template. The included enqueue rule and scheduled dispatcher templates persist and deliver a signed webhook. The local receiver checks the signature, deduplicates the event and applies newer revisions without generating an echo event.
 
 ## Quick start
 
@@ -33,7 +35,7 @@ python demo.py
 
 The demo executes persistence and retry logic with injected HTTP outcomes, not a live ServiceNow instance. See [sample execution logs](examples/demo.log).
 
-For HTTP mode, configure environment variables using .env.example, then run python sync.py and python sync.py worker in separate terminals. The receiver binds to loopback. Never commit real credentials.
+For HTTP mode, configure environment variables using .env.example, then run python sync.py and python sync.py worker in separate terminals. The receiver binds to loopback by default. Alternatively run docker compose up --build after configuring .env; the host port is loopback-only. Never commit real credentials.
 
 ## Event contract
 
@@ -44,7 +46,7 @@ For HTTP mode, configure environment variables using .env.example, then run pyth
 | Endpoint | Authentication | Behavior |
 |---|---|---|
 | POST /events/local | Bearer token | Validate and enqueue |
-| POST /webhooks/servicenow | X-Signature (hex HMAC-SHA256) | Deduplicate and apply |
+| POST /webhooks/servicenow | X-Timestamp + X-Signature (hex HMAC-SHA256) | Deduplicate and apply |
 
 Accepted events return 202; duplicates and stale revisions return 200. Invalid inputs or conflicting reused event IDs return 400. Invalid authentication returns 401. States are new, in_progress and resolved; revisions must be positive integers.
 
@@ -61,7 +63,15 @@ Accepted events return 202; duplicates and stale revisions return 200. Invalid i
 | Exhausted retry budget | Dead-letter | Inspect errors and reconcile before replay |
 | Other 4xx | Dead-letter | Fix configuration or contract |
 
-Retry delays are 2, 4, 8 and 16 seconds; maximum five attempts. The worker is single-process and offers at-least-once delivery, not exactly-once. Receiver idempotency is required after a crash or timeout. Retry-After and jitter are not implemented.
+Retry delays are 2, 4, 8 and 16 seconds; maximum five attempts. The worker is single-process and offers at-least-once delivery, not exactly-once. Receiver idempotency is required after a crash or timeout. The worker adds up to one second of jitter; Retry-After is not implemented.
+
+## Verification strategy
+
+Regression tests cover persistent state, duplicate/conflicting events, retries, timeout exhaustion, stale revisions and authentication. HTTP tests exercise the actual receiver on an ephemeral loopback port, including signed reverse updates and tampered payload rejection. CI runs the suite and the failure-recovery demo. ServiceNow scripts are templates and are not executed by Python CI.
+
+## Operational contract
+
+The inbound signature is lowercase hex HMAC-SHA256 over ASCII Unix seconds, a dot, then the exact UTF-8 request bytes. Reject timestamps outside 300 seconds. Retry uses the same event ID but a fresh timestamp and signature. Remote HTTP redirects are rejected rather than forwarding authorization. Outbox failures are retained for operator reconciliation; do not replay blindly after a timeout.
 
 ## Engineering decisions
 
@@ -82,6 +92,6 @@ See [instance setup](docs/servicenow-setup.md) and [troubleshooting runbook](doc
 
 ## Security and scope
 
-No real instance URLs, credentials or employer data are included. The receiver is local-only. Public deployment requires TLS, secret rotation, timestamped signatures and replay windows, rate limiting, retention policies, worker leasing and audit controls. The ServiceNow-side outbound queue processor and live instance validation remain outstanding.
+No real instance URLs, credentials or employer data are included. The receiver is local-only. Public deployment requires TLS, secret rotation, rate limiting, retention policies, worker leasing and audit controls. ServiceNow-side queue processor and signer templates are included but require live instance validation.
 
 This repository was repurposed from an earlier project; the ServiceNow implementation was introduced in the current commit, with earlier history preserved.

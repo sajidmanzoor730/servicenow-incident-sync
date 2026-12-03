@@ -1,0 +1,3 @@
+# Security policy
+
+Use only authorized development instances. Never commit tokens, secrets, instance addresses or incident payloads. Report vulnerabilities privately to the repository owner. The demo uses loopback HTTP, but remote outbound requests require HTTPS; redirects are disabled. Inbound HMAC covers timestamp and exact body, with a five-minute window and durable event-ID deduplication. Use a TLS reverse proxy, rate limits, protected secret storage, least-privilege ACLs, retention and monitoring for deployed systems. Single worker only; no distributed lease or multi-writer conflict resolution is claimed. ServiceNow scripts require instance validation.

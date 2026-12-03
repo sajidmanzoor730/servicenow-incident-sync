@@ -1,7 +1,11 @@
-# Instance setup (template, unverified)
+# ServiceNow deployment checklist
 
-1. Create an integration role and dedicated service account on an authorized development instance. Restrict REST access and incident ACLs.
-2. Add unique indexed string field u_external_id and integer u_sync_revision.
-3. Configure an authenticated Scripted REST POST resource using the supplied template. Validate runtime compatibility, mandatory fields and state mappings.
-4. Register the outbound event and configure the Business Rule template. The event handler must allocate revisions atomically, persist an outbound queue record, sign the exact transmitted bytes with HMAC-SHA256 using approved secret storage, and send using REST Message. Implement bounded retry and dead-letter handling before enabling it. No completed instance queue processor is included.
-5. Validate creation, updates, simultaneous changes, duplicates, permissions, timeout handling and loop suppression on an authorized instance. The loopback lab is not directly reachable by ServiceNow. Use TLS and approved network connectivity.
+These are source templates, not an exported update set. No live instance was accessed.
+
+1. Create a dedicated integration user and role, authenticated POST Scripted REST resource and incident ACLs; configure mandatory fields and state mappings.
+2. Add unique indexed u_external_id and integer u_sync_revision to incident. Validate revision ownership and concurrent updates in your instance.
+3. Create u_incident_sync_outbox with unique u_event_id (string), u_payload (long string), u_status (choice pending/delivered/dead), u_attempts (integer), u_due (date/time), u_last_status (integer). Restrict table access.
+4. Configure before-update outbound_event.js and after-update enqueue.js; exclude dedicated integration user. Use a single scheduled dispatcher running dispatch.js. Configure named REST Message Incident Sync / deliver with an authorized HTTPS webhook endpoint.
+5. Configure IncidentSyncSigner Script Include and protected secret property. Validate GlideCertificateEncryption.generateMac and byte conversion in your instance scope; replace secret retrieval with approved credential storage where required. Compare known HMAC test vectors before enabling delivery.
+6. Verify incident create/update, mandatory resolution fields, duplicate events, simultaneous updates, timeout after remote commit, replay rejection, failed ACLs and queue recovery. Use a development instance and synthetic test incidents only.
+7. Production requires atomic revision allocation across writers, durable enqueue reconciliation, worker leasing if concurrent dispatchers, secret rotation and retention controls. The templates assume one dispatcher and serialized ownership.

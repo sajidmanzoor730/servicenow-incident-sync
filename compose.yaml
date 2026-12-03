@@ -1,0 +1,20 @@
+services:
+  receiver:
+    build: .
+    env_file: .env
+    environment:
+      SYNC_DB: /data/sync.db
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - sync-data:/data
+  worker:
+    build: .
+    env_file: .env
+    environment:
+      SYNC_DB: /data/sync.db
+    command: ["python","sync.py","worker"]
+    volumes:
+      - sync-data:/data
+volumes:
+  sync-data:
