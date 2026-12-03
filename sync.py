@@ -46,6 +46,15 @@ def ingest(path,event,origin):
         if origin=='local': db.execute('INSERT INTO outbox(id,destination,payload) VALUES (?,?,?)',(str(uuid.uuid4()),'servicenow',raw))
         return 'accepted'
 
+def queue_metrics(path):
+    with closing(connect(path)) as db:
+        counts=dict(db.execute("SELECT status,count(*) FROM outbox GROUP BY status"))
+        return {s:counts.get(s,0) for s in ("pending","delivered","dead")}
+
+def replay(path,key):
+    with closing(connect(path)) as db,db:
+        return db.execute("UPDATE outbox SET status='pending',attempts=0,due=0 WHERE id=? AND status='dead'",(key,)).rowcount==1
+
 def deliver(path,sender,now=None,jitter=0):
     now=time.time() if now is None else now
     with closing(connect(path)) as db:
@@ -82,8 +91,13 @@ def make_server(path,secret,local,host='127.0.0.1',port=8080):
             super().setup()
             self.connection.settimeout(10)
         def do_GET(self):
-            if self.path!='/health': self.send_error(404); return
-            self.send_response(200); self.end_headers(); self.wfile.write(b'{"status":"ok"}')
+            if self.path=='/health':
+                data={"status":"ok"}
+            elif self.path=='/metrics':
+                if not hmac.compare_digest(self.headers.get('Authorization',''),'Bearer '+local): self.send_error(401); return
+                data=queue_metrics(path)
+            else: self.send_error(404); return
+            self.send_response(200); self.send_header('Content-Type','application/json'); self.end_headers(); self.wfile.write(json.dumps(data).encode())
         def do_POST(self):
             try:
                 n=int(self.headers.get('Content-Length','0'))
@@ -109,4 +123,9 @@ if __name__=='__main__':
     if len(sys.argv)>1 and sys.argv[1]=='worker':
         while True:
             if deliver(os.getenv('SYNC_DB','sync.db'),http_sender,jitter=1) is None: time.sleep(1)
+    elif len(sys.argv)>1 and sys.argv[1]=='replay':
+        if len(sys.argv)!=4 or sys.argv[3]!='--reconciled': sys.exit('Usage: python sync.py replay OUTBOX_ID --reconciled')
+        if not replay(os.getenv('SYNC_DB','sync.db'),sys.argv[2]): sys.exit('No matching dead event')
+    elif len(sys.argv)>1 and sys.argv[1]=='metrics':
+        print(json.dumps(queue_metrics(os.getenv('SYNC_DB','sync.db'))))
     else: serve()

@@ -73,6 +73,12 @@ Regression tests cover persistent state, duplicate/conflicting events, retries, 
 
 The inbound signature is lowercase hex HMAC-SHA256 over ASCII Unix seconds, a dot, then the exact UTF-8 request bytes. Reject timestamps outside 300 seconds. Retry uses the same event ID but a fresh timestamp and signature. Remote HTTP redirects are rejected rather than forwarding authorization. Outbox failures are retained for operator reconciliation; do not replay blindly after a timeout.
 
+## Operations and recovery
+
+Authenticated GET /metrics and the local metrics command report pending, delivered and dead outbox counts. Operators can reconcile a failed event and explicitly replay it without changing its identity. See the [operations guide](docs/operations.md) for recovery commands and acceptance gates.
+
+The network round-trip test runs both local receiver and a remote HTTP simulator: the remote accepts an event but returns 503, the worker retries the identical payload, then a signed reverse update resolves the local incident without creating an echo. This is a controlled local integration test, not a real ServiceNow transaction.
+
 ## Engineering decisions
 
 SQLite transactions keep state and outbox writes atomic. Event IDs and payload digests identify identical retries versus conflicting reuse. Revision checks prevent stale updates; equal revisions are ignored, so production multi-writer conflict resolution requires explicit ownership and atomic revision allocation. Inbound writes do not enqueue a local outbound event.
@@ -94,4 +100,4 @@ See [instance setup](docs/servicenow-setup.md) and [troubleshooting runbook](doc
 
 No real instance URLs, credentials or employer data are included. The receiver is local-only. Public deployment requires TLS, secret rotation, rate limiting, retention policies, worker leasing and audit controls. ServiceNow-side queue processor and signer templates are included but require live instance validation.
 
-This repository was repurposed from an earlier project; the ServiceNow implementation was introduced in the current commit, with earlier history preserved.
+This repository was repurposed from an earlier project; the ServiceNow implementation was introduced in the project repurposing commit, with earlier history preserved.
