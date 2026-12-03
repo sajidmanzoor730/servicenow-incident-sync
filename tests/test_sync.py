@@ -1,5 +1,6 @@
 import unittest,tempfile,sqlite3
 from pathlib import Path
+from contextlib import closing
 from sync import ingest,deliver,sign
 class SyncTests(unittest.TestCase):
     def setUp(self):
@@ -10,7 +11,7 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(ingest(self.db,self.e,'local'),'accepted')
         self.assertEqual(ingest(self.db,self.e,'local'),'duplicate')
         self.assertEqual(ingest(self.db,dict(self.e,event_id='e2',revision=2,state='resolved'),'servicenow'),'accepted')
-        with sqlite3.connect(self.db) as db:
+        with closing(sqlite3.connect(self.db)) as db:
             self.assertEqual(db.execute('SELECT count(*) FROM outbox').fetchone()[0],1)
             self.assertEqual(db.execute('SELECT state FROM incidents').fetchone()[0],'resolved')
     def test_retry(self):

@@ -82,7 +82,8 @@ def http_sender(raw):
     req=urllib.request.Request(endpoint,data=raw,headers={'Content-Type':'application/json','Authorization':'Bearer '+os.environ['SN_TOKEN']},method='POST')
     try:
         with urllib.request.build_opener(NoRedirect()).open(req,timeout=5) as response: return response.status
-    except urllib.error.HTTPError as exc: return exc.code
+    except urllib.error.HTTPError as exc:
+        with closing(exc): return exc.code
 
 def make_server(path,secret,local,host='127.0.0.1',port=8080):
     if not secret or not local: raise ValueError('nonempty secrets required')

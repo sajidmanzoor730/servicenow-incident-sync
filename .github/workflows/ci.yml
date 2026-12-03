@@ -31,8 +31,12 @@ jobs:
       - uses: actions/checkout@v4
       - run: docker build -t incident-sync .
       - run: |
-          docker run --rm -d --name incident-sync -p 127.0.0.1:8080:8080 -e LOCAL_TOKEN=ci-fixture -e WEBHOOK_SECRET=ci-fixture incident-sync
-          curl --retry 10 --retry-connrefused --retry-delay 1 --fail http://127.0.0.1:8080/health
+          docker run -d --name incident-sync -p 127.0.0.1:8080:8080 -e LOCAL_TOKEN=ci-fixture -e WEBHOOK_SECRET=ci-fixture incident-sync
+          # A newly started container may reset connections before Python binds.
+          curl --retry 10 --retry-all-errors --retry-delay 1 --connect-timeout 2 --max-time 5 --fail http://127.0.0.1:8080/health
+          curl --fail --max-time 5 -H 'Authorization: Bearer ci-fixture' http://127.0.0.1:8080/metrics
           docker exec incident-sync python -c "import os; assert os.getuid()!=0"
+      - if: failure()
+        run: docker logs incident-sync || true
       - if: always()
         run: docker rm -f incident-sync || true

@@ -1,5 +1,6 @@
 import json, tempfile, threading, time, unittest, urllib.request, urllib.error
 from pathlib import Path
+from contextlib import closing
 from sync import make_server, sign, verify, deliver, ingest
 class HTTPTests(unittest.TestCase):
     def setUp(self):
@@ -15,7 +16,8 @@ class HTTPTests(unittest.TestCase):
         req=urllib.request.Request(self.url+path,data=raw,headers=headers,method='POST')
         try:
             with urllib.request.urlopen(req,timeout=3) as r: return r.status
-        except urllib.error.HTTPError as e: return e.code
+        except urllib.error.HTTPError as e:
+            with closing(e): return e.code
     def test_local_auth_and_validation(self):
         self.assertEqual(self.post('/events/local',self.event,{}),401)
         headers={'Authorization':'Bearer test-token'}
