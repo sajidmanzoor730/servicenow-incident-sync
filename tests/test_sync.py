@@ -1,7 +1,7 @@
 import unittest,tempfile,sqlite3
 from pathlib import Path
 from contextlib import closing
-from sync import ingest,deliver,sign
+from sync import ingest,deliver,sign,verify
 class SyncTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
@@ -32,3 +32,18 @@ class SyncTests(unittest.TestCase):
         with self.assertRaises(ValueError): ingest(self.db,dict(self.e,state='resolved'),'local')
         self.assertEqual(ingest(self.db,dict(self.e,event_id='e2'),'servicenow'),'stale')
         self.assertNotEqual(sign('demo',b'a'),sign('demo',b'b'))
+
+    def test_invalid_revisions_do_not_enqueue(self):
+        for revision in (True, 0, -1, 1.5, '1'):
+            with self.subTest(revision=revision), self.assertRaises(ValueError):
+                ingest(self.db, dict(self.e, revision=revision), 'local')
+        self.assertEqual(ingest(self.db,self.e,'local'),'accepted')
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM outbox').fetchone()[0],1)
+
+    def test_signature_timestamp_boundary(self):
+        raw=b'example'
+        signature=sign('demo',b'1000.'+raw)
+        self.assertTrue(verify('demo',raw,'1000',signature,now=1300))
+        self.assertFalse(verify('demo',raw,'1000',signature,now=1301))
+        self.assertFalse(verify('demo',raw,'1000',signature,now=699))
